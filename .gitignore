@@ -1,0 +1,16 @@
+# Team directories with uploaded photos (created at runtime)
+# Any directory except those starting with .
+[!.]*/*.jpg
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+
+# OS
+.DS_Store
+Thumbs.db

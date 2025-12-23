@@ -1,0 +1,692 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import asyncio
+from aiohttp import web
+import aiohttp
+import json
+
+# Global state
+categories = []
+team_names = {}
+connected_clients = set()
+
+def load_categories():
+    """Load categories from categories.txt"""
+    global categories
+    with open('categories.txt', 'r') as f:
+        categories = [line.strip() for line in f if line.strip()]
+    print(f"Loaded {len(categories)} categories")
+
+def create_team_directories():
+    """Create directories for both teams"""
+    for team in team_names.values():
+        os.makedirs(team, exist_ok=True)
+        print(f"Created directory: {team}")
+
+def count_uploaded_photos(team):
+    """Count how many photos a team has uploaded"""
+    team_dir = team_names[team]
+    if not os.path.exists(team_dir):
+        return 0
+    count = 0
+    for i in range(len(categories)):
+        if os.path.exists(os.path.join(team_dir, f"{i}.jpg")):
+            count += 1
+    return count
+
+def get_remaining_count(team):
+    """Get remaining photos count for a team"""
+    return len(categories) - count_uploaded_photos(team)
+
+async def broadcast_counts():
+    """Broadcast remaining counts to all connected WebSocket clients"""
+    if not connected_clients:
+        return
+
+    data = {
+        'team1': {
+            'name': team_names['team1'],
+            'remaining': get_remaining_count('team1')
+        },
+        'team2': {
+            'name': team_names['team2'],
+            'remaining': get_remaining_count('team2')
+        }
+    }
+
+    message = json.dumps(data)
+    # Send to all connected clients
+    for ws in list(connected_clients):
+        try:
+            await ws.send_str(message)
+        except:
+            connected_clients.discard(ws)
+
+async def websocket_handler(request):
+    """Handle WebSocket connections"""
+    ws = web.WebSocketResponse()
+    await ws.prepare(request)
+
+    connected_clients.add(ws)
+
+    # Send initial counts
+    await broadcast_counts()
+
+    try:
+        async for msg in ws:
+            if msg.type == aiohttp.WSMsgType.TEXT:
+                pass  # We don't expect messages from clients
+            elif msg.type == aiohttp.WSMsgType.ERROR:
+                print(f'WebSocket error: {ws.exception()}')
+    finally:
+        connected_clients.discard(ws)
+
+    return ws
+
+async def handle_index(request):
+    """Serve the home page"""
+    html = f'''<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Photo Showdown</title>
+    <style>
+        * {{
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }}
+
+        body {{
+            font-family: Arial, sans-serif;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            color: white;
+        }}
+
+        h1 {{
+            text-align: center;
+            padding: 2rem;
+            font-size: 3rem;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }}
+
+        .container {{
+            display: flex;
+            flex: 1;
+            gap: 2rem;
+            padding: 2rem;
+        }}
+
+        .team {{
+            flex: 1;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+            padding: 2rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+        }}
+
+        .team h2 {{
+            font-size: 2.5rem;
+            margin-bottom: 2rem;
+            text-align: center;
+        }}
+
+        .countdown {{
+            font-size: 8rem;
+            font-weight: bold;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.5);
+        }}
+
+        .ready {{
+            font-size: 4rem;
+            font-weight: bold;
+            color: #4ade80;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.5);
+            cursor: pointer;
+            transition: transform 0.2s;
+        }}
+
+        .ready:hover {{
+            transform: scale(1.1);
+        }}
+
+        .both-ready {{
+            text-align: center;
+            padding: 2rem;
+            font-size: 2rem;
+        }}
+
+        .showdown-btn {{
+            background: #4ade80;
+            color: #1e3c72;
+            border: none;
+            padding: 1.5rem 3rem;
+            font-size: 2rem;
+            font-weight: bold;
+            border-radius: 10px;
+            cursor: pointer;
+            margin-top: 1rem;
+            box-shadow: 0 4px 16px rgba(74, 222, 128, 0.4);
+            transition: all 0.2s;
+        }}
+
+        .showdown-btn:hover {{
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(74, 222, 128, 0.6);
+        }}
+    </style>
+</head>
+<body>
+    <h1>🎄 Christmas Photo Competition 🎄</h1>
+    <div class="container">
+        <div class="team">
+            <h2 id="team1-name">{team_names['team1']}</h2>
+            <div class="countdown" id="team1-count">-</div>
+        </div>
+        <div class="team">
+            <h2 id="team2-name">{team_names['team2']}</h2>
+            <div class="countdown" id="team2-count">-</div>
+        </div>
+    </div>
+    <div class="both-ready" id="both-ready" style="display: none;">
+        <button class="showdown-btn" onclick="window.location.href='/showdown'">
+            Start Showdown! 🎊
+        </button>
+    </div>
+
+    <script>
+        const ws = new WebSocket(`ws://${{window.location.host}}/ws`);
+
+        ws.onmessage = (event) => {{
+            const data = JSON.parse(event.data);
+
+            const team1Count = document.getElementById('team1-count');
+            const team2Count = document.getElementById('team2-count');
+            const bothReady = document.getElementById('both-ready');
+
+            // Update team 1
+            if (data.team1.remaining === 0) {{
+                team1Count.textContent = 'Ready';
+                team1Count.className = 'ready';
+            }} else {{
+                team1Count.textContent = data.team1.remaining;
+                team1Count.className = 'countdown';
+            }}
+
+            // Update team 2
+            if (data.team2.remaining === 0) {{
+                team2Count.textContent = 'Ready';
+                team2Count.className = 'ready';
+            }} else {{
+                team2Count.textContent = data.team2.remaining;
+                team2Count.className = 'countdown';
+            }}
+
+            // Show showdown button if both ready
+            if (data.team1.remaining === 0 && data.team2.remaining === 0) {{
+                bothReady.style.display = 'block';
+            }} else {{
+                bothReady.style.display = 'none';
+            }}
+        }};
+
+        ws.onerror = (error) => {{
+            console.error('WebSocket error:', error);
+        }};
+
+        ws.onclose = () => {{
+            console.log('WebSocket closed, attempting to reconnect...');
+            setTimeout(() => window.location.reload(), 2000);
+        }};
+    </script>
+</body>
+</html>'''
+    return web.Response(text=html, content_type='text/html')
+
+async def handle_team_page(request):
+    """Serve the team upload page"""
+    team_route = request.match_info['team']
+
+    # Find which team this is
+    team_key = None
+    for key, name in team_names.items():
+        if name == team_route:
+            team_key = key
+            break
+
+    if not team_key:
+        return web.Response(text="Team not found", status=404)
+
+    categories_html = ""
+    for i, category in enumerate(categories):
+        categories_html += f'''
+        <div class="category">
+            <h2>{category}</h2>
+            <div class="upload-area" id="upload-{i}" data-category="{i}">
+                <div class="placeholder" id="placeholder-{i}">
+                    <div class="upload-text">Drop image here or click to upload</div>
+                </div>
+                <img id="image-{i}" style="display: none;">
+                <canvas id="canvas-{i}" style="display: none;"></canvas>
+                <button class="delete-btn" id="delete-{i}" style="display: none;">✕</button>
+            </div>
+            <input type="file" id="file-{i}" accept="image/*" style="display: none;">
+        </div>
+        '''
+
+    html = f'''<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{team_route} - Upload Photos</title>
+    <style>
+        * {{
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }}
+
+        body {{
+            font-family: Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 2rem;
+        }}
+
+        h1 {{
+            color: white;
+            text-align: center;
+            font-size: 3rem;
+            margin-bottom: 2rem;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }}
+
+        .category {{
+            max-width: 800px;
+            margin: 0 auto 3rem auto;
+        }}
+
+        .category h2 {{
+            color: white;
+            font-size: 1.8rem;
+            margin-bottom: 1rem;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.3);
+        }}
+
+        .upload-area {{
+            position: relative;
+            width: 100%;
+            padding-top: 75%; /* 4:3 aspect ratio */
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            overflow: hidden;
+            cursor: pointer;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.2);
+        }}
+
+        .placeholder {{
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: #888;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.3s;
+        }}
+
+        .placeholder:hover {{
+            background: #999;
+        }}
+
+        .placeholder.dragover {{
+            background: #aaa;
+            border: 3px dashed white;
+        }}
+
+        .upload-text {{
+            color: white;
+            font-size: 1.5rem;
+            text-align: center;
+            padding: 1rem;
+        }}
+
+        .upload-area img {{
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }}
+
+        .upload-area canvas {{
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            filter: blur(20px);
+            transform: scale(1.1);
+        }}
+
+        .delete-btn {{
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            border: none;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            font-size: 1.5rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            transition: background 0.2s;
+        }}
+
+        .delete-btn:hover {{
+            background: rgba(255, 0, 0, 0.8);
+        }}
+    </style>
+</head>
+<body>
+    <h1>{team_route}</h1>
+    {categories_html}
+
+    <script>
+        const teamName = '{team_route}';
+
+        // Load existing images on page load
+        async function loadExistingImages() {{
+            for (let i = 0; i < {len(categories)}; i++) {{
+                try {{
+                    const response = await fetch(`/image/${{teamName}}/${{i}}.jpg`);
+                    if (response.ok) {{
+                        const blob = await response.blob();
+                        displayImage(i, blob);
+                    }}
+                }} catch (e) {{
+                    // Image doesn't exist yet
+                }}
+            }}
+        }}
+
+        function displayImage(categoryIndex, blob) {{
+            const placeholder = document.getElementById(`placeholder-${{categoryIndex}}`);
+            const img = document.getElementById(`image-${{categoryIndex}}`);
+            const canvas = document.getElementById(`canvas-${{categoryIndex}}`);
+            const deleteBtn = document.getElementById(`delete-${{categoryIndex}}`);
+
+            const url = URL.createObjectURL(blob);
+
+            // Create image to get dimensions
+            const tempImg = new Image();
+            tempImg.onload = () => {{
+                // Draw blurred background
+                const ctx = canvas.getContext('2d');
+                canvas.width = canvas.offsetWidth;
+                canvas.height = canvas.offsetHeight;
+                ctx.drawImage(tempImg, 0, 0, canvas.width, canvas.height);
+
+                // Show main image
+                img.src = url;
+
+                // Toggle visibility
+                placeholder.style.display = 'none';
+                canvas.style.display = 'block';
+                img.style.display = 'block';
+                deleteBtn.style.display = 'flex';
+            }};
+            tempImg.src = url;
+        }}
+
+        async function uploadImage(categoryIndex, file) {{
+            const formData = new FormData();
+            formData.append('image', file);
+            formData.append('category', categoryIndex);
+            formData.append('team', teamName);
+
+            try {{
+                const response = await fetch('/upload', {{
+                    method: 'POST',
+                    body: formData
+                }});
+
+                if (response.ok) {{
+                    displayImage(categoryIndex, file);
+                }}
+            }} catch (e) {{
+                alert('Upload failed: ' + e.message);
+            }}
+        }}
+
+        async function deleteImage(categoryIndex) {{
+            try {{
+                const response = await fetch(`/delete/${{teamName}}/${{categoryIndex}}`, {{
+                    method: 'DELETE'
+                }});
+
+                if (response.ok) {{
+                    const placeholder = document.getElementById(`placeholder-${{categoryIndex}}`);
+                    const img = document.getElementById(`image-${{categoryIndex}}`);
+                    const canvas = document.getElementById(`canvas-${{categoryIndex}}`);
+                    const deleteBtn = document.getElementById(`delete-${{categoryIndex}}`);
+
+                    placeholder.style.display = 'flex';
+                    canvas.style.display = 'none';
+                    img.style.display = 'none';
+                    deleteBtn.style.display = 'none';
+                    img.src = '';
+                }}
+            }} catch (e) {{
+                alert('Delete failed: ' + e.message);
+            }}
+        }}
+
+        // Set up drag and drop for each category
+        for (let i = 0; i < {len(categories)}; i++) {{
+            const uploadArea = document.getElementById(`upload-${{i}}`);
+            const placeholder = document.getElementById(`placeholder-${{i}}`);
+            const fileInput = document.getElementById(`file-${{i}}`);
+            const deleteBtn = document.getElementById(`delete-${{i}}`);
+
+            // Click to upload
+            uploadArea.addEventListener('click', (e) => {{
+                if (e.target === deleteBtn || deleteBtn.contains(e.target)) {{
+                    return;
+                }}
+                fileInput.click();
+            }});
+
+            fileInput.addEventListener('change', (e) => {{
+                if (e.target.files.length > 0) {{
+                    uploadImage(i, e.target.files[0]);
+                }}
+            }});
+
+            // Drag and drop
+            uploadArea.addEventListener('dragover', (e) => {{
+                e.preventDefault();
+                placeholder.classList.add('dragover');
+            }});
+
+            uploadArea.addEventListener('dragleave', () => {{
+                placeholder.classList.remove('dragover');
+            }});
+
+            uploadArea.addEventListener('drop', (e) => {{
+                e.preventDefault();
+                placeholder.classList.remove('dragover');
+
+                if (e.dataTransfer.files.length > 0) {{
+                    uploadImage(i, e.dataTransfer.files[0]);
+                }}
+            }});
+
+            // Delete button
+            deleteBtn.addEventListener('click', (e) => {{
+                e.stopPropagation();
+                deleteImage(i);
+            }});
+        }}
+
+        // Load existing images
+        loadExistingImages();
+    </script>
+</body>
+</html>'''
+    return web.Response(text=html, content_type='text/html')
+
+async def handle_upload(request):
+    """Handle image upload"""
+    reader = await request.multipart()
+
+    image_data = None
+    category = None
+    team = None
+
+    async for field in reader:
+        if field.name == 'image':
+            image_data = await field.read()
+        elif field.name == 'category':
+            category = await field.text()
+        elif field.name == 'team':
+            team = await field.text()
+
+    if not all([image_data, category is not None, team]):
+        return web.Response(text="Missing data", status=400)
+
+    # Save the image
+    team_dir = team
+    filepath = os.path.join(team_dir, f"{category}.jpg")
+
+    with open(filepath, 'wb') as f:
+        f.write(image_data)
+
+    # Broadcast updated counts
+    await broadcast_counts()
+
+    return web.Response(text="OK")
+
+async def handle_delete(request):
+    """Handle image deletion"""
+    team = request.match_info['team']
+    category = request.match_info['category']
+
+    filepath = os.path.join(team, f"{category}.jpg")
+
+    if os.path.exists(filepath):
+        os.remove(filepath)
+
+    # Broadcast updated counts
+    await broadcast_counts()
+
+    return web.Response(text="OK")
+
+async def handle_image(request):
+    """Serve uploaded images"""
+    team = request.match_info['team']
+    filename = request.match_info['filename']
+
+    filepath = os.path.join(team, filename)
+
+    if not os.path.exists(filepath):
+        return web.Response(text="Not found", status=404)
+
+    return web.FileResponse(filepath)
+
+async def handle_showdown(request):
+    """Serve the showdown presentation page"""
+    html = '''<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Showdown!</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+        }
+
+        h1 {
+            font-size: 4rem;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.5);
+        }
+    </style>
+</head>
+<body>
+    <h1>🎊 Showdown Page - Coming Soon! 🎊</h1>
+</body>
+</html>'''
+    return web.Response(text=html, content_type='text/html')
+
+def main():
+    parser = argparse.ArgumentParser(description='Photo Showdown Server')
+    parser.add_argument('--team1', required=True, help='Name of team 1')
+    parser.add_argument('--team2', required=True, help='Name of team 2')
+    parser.add_argument('--port', type=int, default=8080, help='Port to run server on')
+
+    args = parser.parse_args()
+
+    global team_names
+    team_names = {
+        'team1': args.team1,
+        'team2': args.team2
+    }
+
+    print(f"Starting Photo Showdown Server...")
+    print(f"Team 1: {args.team1}")
+    print(f"Team 2: {args.team2}")
+
+    load_categories()
+    create_team_directories()
+
+    app = web.Application()
+    app.router.add_get('/', handle_index)
+    app.router.add_get('/ws', websocket_handler)
+    app.router.add_get('/{team}', handle_team_page)
+    app.router.add_post('/upload', handle_upload)
+    app.router.add_delete('/delete/{team}/{category}', handle_delete)
+    app.router.add_get('/image/{team}/{filename}', handle_image)
+    app.router.add_get('/showdown', handle_showdown)
+
+    print(f"\n🎄 Server running on http://localhost:{args.port}")
+    print(f"📱 Home page: http://localhost:{args.port}/")
+    print(f"📸 Team 1 upload: http://localhost:{args.port}/{args.team1}")
+    print(f"📸 Team 2 upload: http://localhost:{args.port}/{args.team2}")
+    print(f"\nPress Ctrl+C to stop\n")
+
+    web.run_app(app, host='0.0.0.0', port=args.port)
+
+if __name__ == '__main__':
+    main()
