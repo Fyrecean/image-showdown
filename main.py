@@ -695,7 +695,7 @@ async def handle_showdown(request):
             gap: 1.5rem;
             min-height: 0;
             max-height: 100%;
-            height: 72vh;
+            height: 71vh;
         }}
 
         .team-name {{
@@ -727,12 +727,8 @@ async def handle_showdown(request):
             filter: blur(20px);
         }}
 
-        .image-wrapper:hover {{
-            box-shadow: 0 0 30px 10px rgba(255, 215, 0, 0.6);
-        }}
-
-        .image-wrapper.selected {{
-            box-shadow: 0 0 30px 10px rgba(255, 215, 0, 1);
+        .image-wrapper:hover .team-image, .image-wrapper.selected .team-image {{
+            box-shadow: 0 0 1rem .3rem rgba(255, 215, 0, 0.6);
         }}
 
         .countdown-overlay {{
