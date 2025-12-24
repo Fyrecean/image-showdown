@@ -615,37 +615,348 @@ async def handle_image(request):
 
 async def handle_showdown(request):
     """Serve the showdown presentation page"""
-    html = '''<!DOCTYPE html>
+    # Build category blocks HTML
+    category_blocks_html = ""
+    for i, category in enumerate(categories):
+        category_blocks_html += f'''
+        <div class="category-block" data-index="{i}">
+            <h1 class="category-title">{category}</h1>
+            <div class="images-container">
+                <div class="team-section">
+                    <h2 class="team-name">{team_names['team1']}</h2>
+                    <div class="image-wrapper" data-team="team1">
+                        <img src="/image/{team_names['team1']}/{i}.jpg" alt="{team_names['team1']}" class="team-image blurred">
+                    </div>
+                </div>
+                <div class="team-section">
+                    <h2 class="team-name">{team_names['team2']}</h2>
+                    <div class="image-wrapper" data-team="team2">
+                        <img src="/image/{team_names['team2']}/{i}.jpg" alt="{team_names['team2']}" class="team-image blurred">
+                    </div>
+                </div>
+            </div>
+            <div class="countdown-overlay">
+                <div class="countdown-number">3</div>
+            </div>
+            <button class="next-btn">Next</button>
+        </div>
+        '''
+
+    html = f'''<!DOCTYPE html>
 <html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Showdown!</title>
     <style>
-        * {
+        * {{
             margin: 0;
             padding: 0;
             box-sizing: border-box;
-        }
+        }}
 
-        body {
+        body {{
             font-family: Arial, sans-serif;
             background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
             height: 100vh;
+            overflow: hidden;
+            color: white;
+        }}
+
+        .category-block {{
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            padding: 3rem;
+            position: relative;
+        }}
+
+        .category-title {{
+            height: 8vh;
+            font-size: 3.5rem;
+            text-align: center;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.5);
+        }}
+
+        .images-container {{
+            flex: 1;
+            display: flex;
+            gap: 1.5rem;
+            align-items: flex-start;
+            justify-content: center;
+            padding: 2rem 0;
+        }}
+
+        .team-section {{
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 1.5rem;
+            min-height: 0;
+            max-height: 100%;
+            height: 72vh;
+        }}
+
+        .team-name {{
+            font-size: 2.5rem;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }}
+
+        .image-wrapper {{
+            width: 100%;
+            max-width: 600px;
+            height: 100%;
+            cursor: pointer;
+            transition: all 0.3s;
+            border-radius: 10px;
+        }}
+
+        .team-image {{
+            margin: auto;
+            max-width: 100%;
+            max-height: 100%;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            display: block;
+            transition: filter 0.5s;
+        }}
+
+        .team-image.blurred {{
+            filter: blur(20px);
+        }}
+
+        .image-wrapper:hover {{
+            box-shadow: 0 0 30px 10px rgba(255, 215, 0, 0.6);
+        }}
+
+        .image-wrapper.selected {{
+            box-shadow: 0 0 30px 10px rgba(255, 215, 0, 1);
+        }}
+
+        .countdown-overlay {{
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.3);
             display: flex;
             align-items: center;
             justify-content: center;
-            color: white;
-        }
+            z-index: 10;
+            pointer-events: all;
+        }}
 
-        h1 {
-            font-size: 4rem;
+        .countdown-overlay.hidden {{
+            display: none;
+            pointer-events: none;
+        }}
+
+        .countdown-number {{
+            font-size: 15rem;
+            font-weight: bold;
+            color: white;
+            text-shadow: 5px 5px 10px rgba(0,0,0,0.7);
+        }}
+
+        .next-btn {{
+            position: absolute;
+            bottom: 3rem;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #4ade80;
+            color: #1e3c72;
+            border: none;
+            padding: 1.5rem 4rem;
+            font-size: 2rem;
+            font-weight: bold;
+            border-radius: 10px;
+            cursor: pointer;
+            box-shadow: 0 4px 16px rgba(74, 222, 128, 0.4);
+            transition: all 0.2s;
+            display: none;
+        }}
+
+        .next-btn:hover {{
+            transform: translateX(-50%) translateY(-2px);
+            box-shadow: 0 6px 20px rgba(74, 222, 128, 0.6);
+        }}
+
+        .next-btn.visible {{
+            display: block;
+        }}
+
+        .winner-screen {{
+            height: 100vh;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 3rem;
+        }}
+
+        .winner-screen.visible {{
+            display: flex;
+        }}
+
+        .winner-title {{
+            font-size: 5rem;
             text-shadow: 3px 3px 6px rgba(0,0,0,0.5);
-        }
+            margin-bottom: 3rem;
+        }}
+
+        .scores {{
+            font-size: 3rem;
+            text-align: center;
+        }}
+
+        .score-line {{
+            margin: 1rem 0;
+        }}
     </style>
 </head>
 <body>
-    <h1>🎊 Showdown Page - Coming Soon! 🎊</h1>
+    {category_blocks_html}
+    <div class="winner-screen" id="winner-screen">
+        <h1 class="winner-title" id="winner-title"></h1>
+        <div class="scores">
+            <div class="score-line" id="score-team1"></div>
+            <div class="score-line" id="score-team2"></div>
+        </div>
+    </div>
+
+    <script>
+        const team1Name = '{team_names['team1']}';
+        const team2Name = '{team_names['team2']}';
+        const totalCategories = {len(categories)};
+
+        let currentBlock = 0;
+        let scores = {{ team1: 0, team2: 0 }};
+        let scrollLocked = true;
+
+        const blocks = document.querySelectorAll('.category-block');
+        const winnerScreen = document.getElementById('winner-screen');
+
+        // Disable manual scrolling
+        function preventScroll(e) {{
+            if (scrollLocked) {{
+                e.preventDefault();
+            }}
+        }}
+
+        document.addEventListener('wheel', preventScroll, {{ passive: false }});
+        document.addEventListener('touchmove', preventScroll, {{ passive: false }});
+
+        // Start countdown for a block
+        function startCountdown(block) {{
+            const countdownOverlay = block.querySelector('.countdown-overlay');
+            const countdownNumber = block.querySelector('.countdown-number');
+            const images = block.querySelectorAll('.team-image');
+
+            let count = 3;
+            countdownNumber.textContent = count;
+
+            const interval = setInterval(() => {{
+                count--;
+                if (count > 0) {{
+                    countdownNumber.textContent = count;
+                }} else {{
+                    clearInterval(interval);
+                    countdownOverlay.classList.add('hidden');
+                    images.forEach(img => img.classList.remove('blurred'));
+                }}
+            }}, 1000);
+        }}
+
+        // Handle image click
+        function handleImageClick(wrapper, team) {{
+            const block = wrapper.closest('.category-block');
+            const allWrappers = block.querySelectorAll('.image-wrapper');
+
+            // Check if already selected
+            if (wrapper.classList.contains('selected')) {{
+                return;
+            }}
+
+            // Remove selection from other image
+            allWrappers.forEach(w => w.classList.remove('selected'));
+
+            // Select this image
+            wrapper.classList.add('selected');
+
+            // Increment score
+            if (team === 'team1') {{
+                scores.team1++;
+            }} else {{
+                scores.team2++;
+            }}
+
+            // Show next button
+            const nextBtn = block.querySelector('.next-btn');
+            nextBtn.classList.add('visible');
+        }}
+
+        // Setup image click handlers
+        blocks.forEach(block => {{
+            const wrappers = block.querySelectorAll('.image-wrapper');
+            wrappers.forEach(wrapper => {{
+                wrapper.addEventListener('click', () => {{
+                    const team = wrapper.dataset.team;
+                    handleImageClick(wrapper, team);
+                }});
+            }});
+        }});
+
+        // Setup next button handlers
+        blocks.forEach((block, index) => {{
+            const nextBtn = block.querySelector('.next-btn');
+            nextBtn.addEventListener('click', () => {{
+                if (index < totalCategories - 1) {{
+                    currentBlock++;
+                    blocks[currentBlock].scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+                    setTimeout(() => {{
+                        startCountdown(blocks[currentBlock]);
+                    }}, 500);
+                }} else {{
+                    // Show winner screen
+                    showWinnerScreen();
+                }}
+            }});
+        }});
+
+        function showWinnerScreen() {{
+            winnerScreen.scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+
+            setTimeout(() => {{
+                winnerScreen.classList.add('visible');
+
+                const winnerTitle = document.getElementById('winner-title');
+                const scoreTeam1 = document.getElementById('score-team1');
+                const scoreTeam2 = document.getElementById('score-team2');
+
+                if (scores.team1 > scores.team2) {{
+                    winnerTitle.textContent = `${{team1Name}} Wins! 🎉`;
+                }} else if (scores.team2 > scores.team1) {{
+                    winnerTitle.textContent = `${{team2Name}} Wins! 🎉`;
+                }} else {{
+                    winnerTitle.textContent = `It's a Tie! 🎊`;
+                }}
+
+                scoreTeam1.textContent = `${{team1Name}}: ${{scores.team1}}`;
+                scoreTeam2.textContent = `${{team2Name}}: ${{scores.team2}}`;
+
+                // Unlock scrolling
+                scrollLocked = false;
+            }}, 500);
+        }}
+
+        // Start countdown for first block on page load
+        setTimeout(() => {{
+            startCountdown(blocks[0]);
+        }}, 500);
+    </script>
 </body>
 </html>'''
     return web.Response(text=html, content_type='text/html')
@@ -674,11 +985,11 @@ def main():
     app = web.Application()
     app.router.add_get('/', handle_index)
     app.router.add_get('/ws', websocket_handler)
-    app.router.add_get('/{team}', handle_team_page)
+    app.router.add_get('/showdown', handle_showdown)
     app.router.add_post('/upload', handle_upload)
     app.router.add_delete('/delete/{team}/{category}', handle_delete)
     app.router.add_get('/image/{team}/{filename}', handle_image)
-    app.router.add_get('/showdown', handle_showdown)
+    app.router.add_get('/{team}', handle_team_page)
 
     print(f"\n🎄 Server running on http://localhost:{args.port}")
     print(f"📱 Home page: http://localhost:{args.port}/")
