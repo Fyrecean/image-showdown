@@ -207,7 +207,7 @@ async def handle_index(request):
     </style>
 </head>
 <body>
-    <h1>🎄 Bronner's Christmas Off 🎄</h1>
+    <h1>🎄 Bronner's Christmas Showdown! 🎄</h1>
     <div class="container">
         <div class="team">
             <h2 id="team1-name">{team_names['team1']}</h2>
@@ -381,20 +381,26 @@ async def handle_team_page(request):
             left: 0;
             right: 0;
             bottom: 0;
-            background: #888;
+            background: repeating-linear-gradient(
+                45deg,
+                #c41e3a,
+                #c41e3a 20px,
+                #FFFFFF01 20px,
+                #FFFFFF87 40px
+            );
             display: flex;
             align-items: center;
             justify-content: center;
-            transition: background 0.3s;
+            transition: opacity 0.3s;
         }}
 
         .placeholder:hover {{
-            background: #999;
+            opacity: 0.9;
         }}
 
         .placeholder.dragover {{
-            background: #aaa;
             border: 3px dashed white;
+            opacity: 0.8;
         }}
 
         .upload-text {{
