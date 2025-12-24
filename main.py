@@ -101,11 +101,14 @@ async def handle_index(request):
 
         body {{
             font-family: Arial, sans-serif;
-            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            background: #c41e3a;
+            border: 20px solid #165b33;
             height: 100vh;
             display: flex;
             flex-direction: column;
             color: white;
+            position: relative;
+            overflow: hidden;
         }}
 
         h1 {{
@@ -184,10 +187,27 @@ async def handle_index(request):
             transform: translateY(-2px);
             box-shadow: 0 6px 20px rgba(74, 222, 128, 0.6);
         }}
+
+        .snowflake {{
+            position: fixed;
+            top: -10px;
+            color: white;
+            font-size: 2rem;
+            user-select: none;
+            pointer-events: none;
+            z-index: 1000;
+            animation: fall linear infinite;
+        }}
+
+        @keyframes fall {{
+            to {{
+                transform: translateY(100vh);
+            }}
+        }}
     </style>
 </head>
 <body>
-    <h1>🎄 Christmas Photo Competition 🎄</h1>
+    <h1>🎄 Bronner's Christmas Off 🎄</h1>
     <div class="container">
         <div class="team">
             <h2 id="team1-name">{team_names['team1']}</h2>
@@ -248,6 +268,25 @@ async def handle_index(request):
             console.log('WebSocket closed, attempting to reconnect...');
             setTimeout(() => window.location.reload(), 2000);
         }};
+
+        // Create falling snowflakes
+        function createSnowflake() {{
+            const snowflake = document.createElement('div');
+            snowflake.className = 'snowflake';
+            snowflake.textContent = '❄';
+            snowflake.style.left = Math.random() * 100 + 'vw';
+            snowflake.style.fontSize = (Math.random() * 2 + 1) + 'rem';
+            snowflake.style.animationDuration = (Math.random() * 3 + 5) + 's';
+            snowflake.style.opacity = Math.random() * 0.6 + 0.4;
+            document.body.appendChild(snowflake);
+
+            setTimeout(() => {{
+                snowflake.remove();
+            }}, 8000);
+        }}
+
+        // Create snowflakes continuously
+        setInterval(createSnowflake, 200);
     </script>
 </body>
 </html>'''
@@ -299,7 +338,8 @@ async def handle_team_page(request):
 
         body {{
             font-family: Arial, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: #c41e3a;
+            border: 20px solid #165b33;
             min-height: 100vh;
             padding: 2rem;
         }}
@@ -657,8 +697,8 @@ async def handle_showdown(request):
 
         body {{
             font-family: Arial, sans-serif;
-            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
-            height: 100vh;
+            background: #c41e3a;
+            border: 20px solid #165b33;
             overflow: hidden;
             color: white;
         }}
@@ -811,6 +851,23 @@ async def handle_showdown(request):
         .score-line {{
             margin: 1rem 0;
         }}
+
+        .snowflake {{
+            position: fixed;
+            top: -10px;
+            color: white;
+            font-size: 2rem;
+            user-select: none;
+            pointer-events: none;
+            z-index: 1000;
+            animation: fall linear infinite;
+        }}
+
+        @keyframes fall {{
+            to {{
+                transform: translateY(100vh);
+            }}
+        }}
     </style>
 </head>
 <body>
@@ -945,7 +1002,33 @@ async def handle_showdown(request):
 
                 // Unlock scrolling
                 scrollLocked = false;
+
+                // Start snowflakes on winner screen
+                startSnowflakes();
             }}, 500);
+        }}
+
+        // Create falling snowflakes
+        function createSnowflake() {{
+            const snowflake = document.createElement('div');
+            snowflake.className = 'snowflake';
+            snowflake.textContent = '❄';
+            snowflake.style.left = Math.random() * 100 + 'vw';
+            snowflake.style.fontSize = (Math.random() * 2 + 1) + 'rem';
+            snowflake.style.animationDuration = (Math.random() * 3 + 5) + 's';
+            snowflake.style.opacity = Math.random() * 0.6 + 0.4;
+            document.body.appendChild(snowflake);
+
+            setTimeout(() => {{
+                snowflake.remove();
+            }}, 8000);
+        }}
+
+        let snowflakeInterval = null;
+        function startSnowflakes() {{
+            if (!snowflakeInterval) {{
+                snowflakeInterval = setInterval(createSnowflake, 200);
+            }}
         }}
 
         // Start countdown for first block on page load
