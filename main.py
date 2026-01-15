@@ -5,6 +5,12 @@ import asyncio
 from aiohttp import web
 import aiohttp
 import json
+from PIL import Image
+import io
+from pillow_heif import register_heif_opener
+
+# Register HEIF opener for PIL
+register_heif_opener()
 
 # Global state
 categories = []
@@ -620,12 +626,28 @@ async def handle_upload(request):
     if not all([image_data, category is not None, team]):
         return web.Response(text="Missing data", status=400)
 
-    # Save the image
-    team_dir = team
-    filepath = os.path.join(team_dir, f"{category}.jpg")
+    # Convert image to JPG format (handles HEIC and other formats)
+    try:
+        image = Image.open(io.BytesIO(image_data))
 
-    with open(filepath, 'wb') as f:
-        f.write(image_data)
+        # Convert to RGB if necessary (HEIC sometimes uses different color modes)
+        if image.mode in ('RGBA', 'P', 'LA'):
+            # Create white background for transparency
+            background = Image.new('RGB', image.size, (255, 255, 255))
+            if image.mode == 'P':
+                image = image.convert('RGBA')
+            background.paste(image, mask=image.split()[-1] if image.mode in ('RGBA', 'LA') else None)
+            image = background
+        elif image.mode != 'RGB':
+            image = image.convert('RGB')
+
+        # Save as JPG
+        team_dir = team
+        filepath = os.path.join(team_dir, f"{category}.jpg")
+        image.save(filepath, 'JPEG', quality=90)
+    except Exception as e:
+        print(f"Error converting image: {e}")
+        return web.Response(text=f"Image conversion failed: {e}", status=400)
 
     # Broadcast updated counts
     await broadcast_counts()
